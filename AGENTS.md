@@ -164,6 +164,16 @@ Attribution:
 
 5. **If CI publish or announcement fails**: inspect the failed job. The publish helper is idempotent and skips package versions already present on npm; the announcement job rechecks availability before updating the R2 marker. Rerun the failed job or workflow after fixing CI or transient npm issues. Do not rerun `npm run release:patch` or `npm run release:minor` for the same version.
 
+## Cursor Cloud specific instructions
+
+These notes cover non-obvious cloud-VM gotchas. The startup/update script already runs `npm install --ignore-scripts`, ensures a modern Node, installs `fd`, and generates model data, so you normally start ready. Standard commands live in `README.md` / the root `package.json` (`npm run check`, `./test.sh`, `./pi-test.sh`); do not duplicate them.
+
+- Node version: the default `node` on `PATH` (`/exec-daemon/node`) is 22.14, which is below the repo engine (`>=22.19.0`). The startup script symlinks a modern nvm node into `/usr/local/cargo/bin/node` so `node` satisfies the engine. If that symlink is missing, `npm run build`, `npm run generate:models`, and `./test.sh` fail with `ERR_UNKNOWN_FILE_EXTENSION ".ts"`, `module.registerHooks`, or zstd errors. Re-run the update script or recreate the symlink to fix. `tsx` (via `pi-test.sh` / `node_modules/.bin/tsx`) runs `.ts` on any Node, so running the app from source is unaffected.
+- Generated model data: `packages/ai/src/providers/data` is gitignored and produced by `npm --prefix packages/ai run generate-models` (needs network to fetch provider catalogs). The startup script regenerates it. If it is absent, `npm run check`, tests, and `pi` fail with model-id types resolving to `never`. A full `npm run build` is not needed for the dev loop; the app runs from source via `tsx`.
+- `fd`/`rg`: pi's `find`/`grep` tools use `fd`/`fdfind` and `rg`. `rg` is preinstalled; `fdfind` is installed by the startup script. Without `fd`/`fdfind` on `PATH`, `./test.sh` find-tool tests fail because parallel isolated test runs hit the unauthenticated GitHub API rate limit while auto-downloading the tool.
+- Flaky test: `packages/coding-agent/test/auth-storage.test.ts` > "keeps a coalesced reload alive while another credential reader is waiting" is timing-sensitive and fails intermittently under load. An occasional failure there in `./test.sh` is pre-existing and not caused by your changes.
+- Running pi requires a provider credential (a provider env var such as `GEMINI_API_KEY`/`ANTHROPIC_API_KEY`/`OPENAI_API_KEY`, or in-app `/login`). The default provider is `google`. Without credentials `pi` starts but reports "No models available".
+
 ## User Override
 
 If the user's instructions conflict with any rule in this document, ask for explicit confirmation before overriding. Only then execute their instructions.
